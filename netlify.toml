@@ -1,0 +1,10 @@
+# Netlify config for the frontend (static site)
+# Set API_BASE in static/index.html to your Render.com URL before deploying
+
+[build]
+  publish = "static"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

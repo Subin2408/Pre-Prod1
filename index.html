@@ -1,0 +1,1074 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PunchBoard — Production Hour Tracker</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* ── IMPORTANT: set API_BASE below to your Render.com backend URL ── */
+:root {
+  --bg:#0d0f12;--surface:#141720;--surface2:#1c2030;--surface3:#232840;
+  --border:#2a3050;--border2:#3a4570;
+  --accent:#3b82f6;--accent2:#60a5fa;
+  --green:#22c55e;--red:#ef4444;--amber:#f59e0b;--cyan:#06b6d4;--purple:#a855f7;
+  --text:#e2e8f0;--text2:#94a3b8;--text3:#64748b;
+  --mono:'IBM Plex Mono',monospace;--sans:'IBM Plex Sans',sans-serif;
+  --r:8px;--shadow:0 4px 24px rgba(0,0,0,.4);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:100vh;font-size:14px;line-height:1.5}
+#mob{display:none;position:fixed;inset:0;background:#0d0f12;z-index:9999;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:2rem}
+#mob svg{color:var(--amber);margin-bottom:1.5rem}
+#mob h2{font-size:1.4rem;font-weight:600;margin-bottom:.75rem}
+#mob p{color:var(--text2);font-size:.95rem;max-width:300px}
+@media(max-width:768px){#mob{display:flex}}
+#spin{display:none;position:fixed;inset:0;background:rgba(13,15,18,.75);z-index:8000;align-items:center;justify-content:center}
+#spin.on{display:flex}
+.spn{width:36px;height:36px;border:3px solid var(--border2);border-top-color:var(--accent);border-radius:50%;animation:rot .7s linear infinite}
+@keyframes rot{to{transform:rotate(360deg)}}
+#toast{position:fixed;bottom:1.5rem;right:1.5rem;z-index:9000;display:flex;flex-direction:column;gap:.5rem}
+.tmsg{background:var(--surface);border:1px solid var(--border2);border-radius:var(--r);padding:.7rem 1.1rem;font-size:.825rem;color:var(--text);box-shadow:var(--shadow);animation:tsl .25s ease;max-width:340px}
+.tmsg.err{border-color:rgba(239,68,68,.4);color:var(--red)}
+.tmsg.ok{border-color:rgba(34,197,94,.4);color:var(--green)}
+@keyframes tsl{from{transform:translateX(20px);opacity:0}to{transform:translateX(0);opacity:1}}
+
+/* ── Pages ── */
+.page{display:none;min-height:100vh;align-items:center;justify-content:center;background:var(--bg);position:relative;overflow:hidden}
+.page.vis{display:flex}
+.pbg{position:absolute;inset:0;background:radial-gradient(ellipse at 20% 50%,rgba(59,130,246,.08) 0%,transparent 60%),radial-gradient(ellipse at 80% 20%,rgba(6,182,212,.06) 0%,transparent 50%)}
+.pcard{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:2.5rem;width:400px;position:relative;z-index:1;box-shadow:var(--shadow)}
+.phdr{margin-bottom:2rem;text-align:center}
+.plogo{font-family:var(--mono);font-size:1.4rem;font-weight:600;margin-bottom:.4rem}
+.psub{color:var(--text3);font-size:.875rem}
+
+/* ── Form ── */
+.fg{margin-bottom:1.2rem}
+.fl{display:block;font-size:.8rem;font-weight:500;color:var(--text2);margin-bottom:.4rem;text-transform:uppercase;letter-spacing:.5px}
+.fi{width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:.65rem .9rem;border-radius:var(--r);font-family:var(--sans);font-size:.9rem;outline:none;transition:border .15s}
+.fi:focus{border-color:var(--accent)}
+.bpri{width:100%;background:var(--accent);color:white;border:none;padding:.75rem;border-radius:var(--r);cursor:pointer;font-family:var(--sans);font-size:.9rem;font-weight:600;transition:background .15s;margin-top:.5rem}
+.bpri:hover{background:var(--accent2)}
+.bpri:disabled{opacity:.5;cursor:not-allowed}
+.ferr{color:var(--red);font-size:.8rem;margin-top:.75rem;text-align:center;min-height:1.2rem}
+.fok{color:var(--green);font-size:.8rem;margin-top:.75rem;text-align:center}
+.flink{background:none;border:none;color:var(--accent2);cursor:pointer;font-size:.825rem;font-family:var(--sans);text-decoration:underline;padding:0;margin-top:.5rem}
+.flink:hover{color:var(--accent)}
+.pw-rules{font-size:.75rem;color:var(--text3);margin-top:.4rem;line-height:1.6}
+
+/* ── App shell ── */
+#app{display:none;flex-direction:column;min-height:100vh}
+#app.vis{display:flex}
+.tnav{background:var(--surface);border-bottom:1px solid var(--border);padding:0 2rem;height:60px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100}
+.logo{font-family:var(--mono);font-size:1.1rem;font-weight:600;letter-spacing:-.5px;color:var(--text);display:flex;align-items:center;gap:.6rem}
+.ldot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.nr{display:flex;align-items:center;gap:.75rem}
+.nu{display:flex;align-items:center;gap:.5rem;color:var(--text2);font-size:.875rem}
+.nav-av{width:32px;height:32px;border-radius:6px;background:var(--accent);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:.75rem;font-weight:600;color:white;flex-shrink:0}
+.blgt{background:transparent;border:1px solid var(--border2);color:var(--text2);padding:.35rem .9rem;border-radius:5px;cursor:pointer;font-family:var(--sans);font-size:.8rem;transition:all .15s}
+.blgt:hover{border-color:var(--red);color:var(--red)}
+.bchpw{background:rgba(59,130,246,.1);border:1px solid rgba(59,130,246,.3);color:var(--accent2);padding:.35rem .9rem;border-radius:5px;cursor:pointer;font-family:var(--sans);font-size:.8rem;transition:all .15s}
+.bchpw:hover{background:rgba(59,130,246,.2)}
+
+/* ── Banners ── */
+.wbanner{background:linear-gradient(90deg,rgba(245,158,11,.15),rgba(245,158,11,.08));border-bottom:1px solid rgba(245,158,11,.3);padding:.6rem 2rem;display:flex;align-items:center;gap:.6rem;font-size:.825rem;color:var(--amber);font-weight:500}
+.xbanner{background:linear-gradient(90deg,rgba(239,68,68,.2),rgba(239,68,68,.08));border-bottom:1px solid rgba(239,68,68,.3);padding:.6rem 2rem;display:none;align-items:center;gap:.6rem;font-size:.825rem;color:var(--red);font-weight:500}
+.xbanner.on{display:flex}
+
+/* ── Modal overlay for change-password ── */
+.modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:500;align-items:center;justify-content:center}
+.modal-bg.on{display:flex}
+.modal{background:var(--surface);border:1px solid var(--border2);border-radius:12px;padding:2rem;width:380px;box-shadow:var(--shadow);position:relative}
+.modal h3{font-size:1rem;font-weight:600;margin-bottom:1.25rem}
+.modal-close{position:absolute;top:.75rem;right:1rem;background:none;border:none;color:var(--text3);cursor:pointer;font-size:1.25rem;line-height:1}
+.modal-close:hover{color:var(--text)}
+
+/* ── Main ── */
+.main{flex:1;padding:2rem;max-width:1400px;margin:0 auto;width:100%}
+.tabs{display:flex;border-bottom:1px solid var(--border);margin-bottom:1.5rem;flex-wrap:wrap}
+.tb{padding:.75rem 1.1rem;background:none;border:none;cursor:pointer;color:var(--text3);font-family:var(--sans);font-size:.875rem;font-weight:500;border-bottom:2px solid transparent;margin-bottom:-1px;transition:all .15s;white-space:nowrap}
+.tb:hover{color:var(--text2)}
+.tb.act{color:var(--accent2);border-bottom-color:var(--accent)}
+.tc{display:none}
+.tc.act{display:block}
+.sttl{font-family:var(--mono);font-size:.75rem;font-weight:600;text-transform:uppercase;letter-spacing:1.5px;color:var(--text3);margin-bottom:1rem;display:flex;align-items:center;gap:.5rem}
+.sttl::after{content:'';flex:1;height:1px;background:var(--border)}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:1.5rem}
+.csm{padding:1rem 1.25rem}
+.sc{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:1.25rem;position:relative;overflow:hidden}
+.sc::before{content:'';position:absolute;top:0;left:0;right:0;height:2px}
+.sc.bl::before{background:var(--accent)}.sc.gr::before{background:var(--green)}.sc.am::before{background:var(--amber)}.sc.rd::before{background:var(--red)}.sc.pu::before{background:var(--purple)}
+.slbl{font-size:.75rem;color:var(--text3);font-weight:500;text-transform:uppercase;letter-spacing:.5px;margin-bottom:.5rem}
+.sval{font-family:var(--mono);font-size:1.75rem;font-weight:600;color:var(--text)}
+.sval.gr{color:var(--green)}.sval.am{color:var(--amber)}.sval.rd{color:var(--red)}.sval.pu{color:var(--purple)}
+.ssub{font-size:.75rem;color:var(--text3);margin-top:.25rem}
+.pp{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:2rem;display:flex;flex-direction:column;gap:1.25rem}
+.ptime{font-family:var(--mono);font-size:3rem;font-weight:600;color:var(--text);letter-spacing:-2px}
+.pdate{font-size:.875rem;color:var(--text2)}
+.pstat{display:flex;align-items:center;gap:.5rem;font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.sdot{width:8px;height:8px;border-radius:50%}
+.sdot.working{background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 2s infinite}
+.sdot.break{background:var(--amber);box-shadow:0 0 8px var(--amber);animation:pulse 1.5s infinite}
+.sdot.idle{background:var(--text3)}.sdot.out{background:var(--red)}
+.pbtns{display:flex;gap:.75rem;flex-wrap:wrap}
+.pbtn{padding:.7rem 1.5rem;border-radius:var(--r);border:2px solid;cursor:pointer;font-family:var(--mono);font-size:.875rem;font-weight:600;text-transform:uppercase;letter-spacing:1px;transition:all .15s;min-width:100px}
+.pbtn:disabled{opacity:.3;cursor:not-allowed}
+.bin{border-color:var(--green);color:var(--green);background:rgba(34,197,94,.08)}.bin:hover:not(:disabled){background:rgba(34,197,94,.2)}
+.bout{border-color:var(--red);color:var(--red);background:rgba(239,68,68,.08)}.bout:hover:not(:disabled){background:rgba(239,68,68,.2)}
+.bbrk{border-color:var(--amber);color:var(--amber);background:rgba(245,158,11,.08)}.bbrk:hover:not(:disabled){background:rgba(245,158,11,.2)}
+.bbck{border-color:var(--cyan);color:var(--cyan);background:rgba(6,182,212,.08)}.bbck:hover:not(:disabled){background:rgba(6,182,212,.2)}
+.prw{margin-top:.5rem}
+.prl{display:flex;justify-content:space-between;font-size:.75rem;color:var(--text3);margin-bottom:.4rem}
+.prb{height:6px;background:var(--surface3);border-radius:3px;overflow:hidden}
+.prf{height:100%;border-radius:3px;transition:width 1s linear}
+.prf.gr{background:var(--green)}.prf.am{background:var(--amber)}.prf.rd{background:var(--red)}
+.le{display:flex;align-items:center;gap:1rem;padding:.6rem 0;border-bottom:1px solid var(--border);font-size:.8rem}
+.le:last-child{border-bottom:none}
+.lt{font-family:var(--mono);color:var(--text2);min-width:70px}
+.lbdg{padding:.2rem .6rem;border-radius:4px;font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.lbdg.in{background:rgba(34,197,94,.15);color:var(--green)}.lbdg.out{background:rgba(239,68,68,.15);color:var(--red)}
+.lbdg.break{background:rgba(245,158,11,.15);color:var(--amber)}.lbdg.back{background:rgba(6,182,212,.15);color:var(--cyan)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.825rem}
+thead th{font-family:var(--mono);font-size:.7rem;text-transform:uppercase;letter-spacing:1px;color:var(--text3);padding:.75rem 1rem;text-align:left;border-bottom:1px solid var(--border);background:var(--surface2)}
+tbody tr{border-bottom:1px solid var(--border);transition:background .1s}
+tbody tr:hover{background:var(--surface2)}
+tbody td{padding:.75rem 1rem;color:var(--text2)}
+.mn2{font-family:var(--mono);color:var(--text)}
+.bdg{display:inline-flex;align-items:center;gap:.3rem;padding:.25rem .6rem;border-radius:4px;font-size:.7rem;font-weight:600;text-transform:uppercase;letter-spacing:.5px}
+.bdg.gr{background:rgba(34,197,94,.15);color:var(--green)}.bdg.rd{background:rgba(239,68,68,.15);color:var(--red)}
+.bdg.am{background:rgba(245,158,11,.15);color:var(--amber)}.bdg.bl{background:rgba(59,130,246,.15);color:var(--accent2)}
+.bdg.wk{background:rgba(34,197,94,.1);color:var(--green)}.bdg.cy{background:rgba(6,182,212,.15);color:var(--cyan)}
+.bbar-wrap{display:flex;align-items:center;gap:.6rem}
+.bbar-bg{flex:1;height:6px;background:var(--surface3);border-radius:3px;min-width:60px;overflow:hidden}
+.bbar-fill{height:100%;border-radius:3px}
+.tcell{width:28px;height:28px;border-radius:4px;display:inline-flex;align-items:center;justify-content:center;font-size:.65rem;font-family:var(--mono);font-weight:600;cursor:default;position:relative}
+.tcell:hover .tip{display:block}
+.tip{display:none;position:absolute;bottom:calc(100%+6px);left:50%;transform:translateX(-50%);background:var(--surface3);border:1px solid var(--border2);border-radius:5px;padding:.4rem .65rem;font-size:.72rem;white-space:nowrap;z-index:10;color:var(--text);pointer-events:none}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:1.5rem}
+.g3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:1.5rem}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem}
+.uform{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:.75rem;align-items:end}
+.badd{background:var(--accent);color:white;border:none;padding:.65rem 1.25rem;border-radius:var(--r);cursor:pointer;font-family:var(--sans);font-size:.875rem;font-weight:600;white-space:nowrap;transition:background .15s}
+.badd:hover{background:var(--accent2)}
+.bdng{background:rgba(239,68,68,.1);color:var(--red);border:1px solid rgba(239,68,68,.3);padding:.35rem .75rem;border-radius:5px;cursor:pointer;font-family:var(--sans);font-size:.75rem;transition:all .15s}
+.bdng:hover{background:rgba(239,68,68,.2)}
+.bexp{display:flex;align-items:center;gap:.5rem;background:rgba(34,197,94,.1);color:var(--green);border:1px solid rgba(34,197,94,.3);padding:.6rem 1.25rem;border-radius:var(--r);cursor:pointer;font-family:var(--sans);font-size:.875rem;font-weight:600;transition:all .15s}
+.bexp:hover{background:rgba(34,197,94,.2)}
+.frow{display:flex;align-items:center;gap:1rem;margin-bottom:1.25rem;flex-wrap:wrap}
+.fsel{background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:.55rem .9rem;border-radius:var(--r);font-family:var(--sans);font-size:.875rem;outline:none;cursor:pointer}
+.abox{background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.25);border-radius:var(--r);padding:1rem 1.25rem;font-size:.85rem;color:var(--red);display:flex;align-items:flex-start;gap:.75rem}
+.abox.am{background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.25);color:var(--amber)}
+.abox.gr{background:rgba(34,197,94,.08);border-color:rgba(34,197,94,.25);color:var(--green)}
+.abox.bl{background:rgba(59,130,246,.08);border-color:rgba(59,130,246,.25);color:var(--accent2)}
+.live-ind{display:inline-flex;align-items:center;gap:.4rem;font-size:.7rem;font-family:var(--mono);text-transform:uppercase;letter-spacing:1px;color:var(--green)}
+.live-dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 1.5s infinite}
+.empty{text-align:center;padding:3rem;color:var(--text3);font-size:.875rem}
+.tier{display:inline-flex;align-items:center;gap:.35rem;font-size:.75rem;color:var(--text2)}
+.tier-dot{width:10px;height:10px;border-radius:2px}
+::-webkit-scrollbar{width:6px;height:6px}::-webkit-scrollbar-track{background:var(--bg)}::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px}
+.mt1{margin-top:.5rem}.mt2{margin-top:1rem}.mt3{margin-top:1.5rem}.mb2{margin-bottom:1rem}
+.fx{display:flex}.aic{align-items:center}.jb{justify-content:space-between}
+.tm{color:var(--text3)}.xs{font-size:.75rem}.mn{font-family:var(--mono)}
+.divider{border:none;border-top:1px solid var(--border);margin:1.25rem 0}
+</style>
+</head>
+<body>
+
+<div id="mob">
+  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="2" width="14" height="20" rx="2"/><circle cx="12" cy="17" r="1"/></svg>
+  <h2>Desktop Only</h2>
+  <p>PunchBoard is not accessible on mobile devices. Please use a desktop or laptop computer.</p>
+</div>
+<div id="spin"><div class="spn"></div></div>
+<div id="toast"></div>
+
+<!-- ── Login ── -->
+<div id="pg-login" class="page vis">
+  <div class="pbg"></div>
+  <div class="pcard">
+    <div class="phdr">
+      <div class="plogo">⬡ PunchBoard</div>
+      <div class="psub">Production Hour Tracker</div>
+    </div>
+    <div class="fg"><label class="fl">Username</label><input class="fi" type="text" id="lu" placeholder="Enter username" autocomplete="username"></div>
+    <div class="fg"><label class="fl">Password</label><input class="fi" type="password" id="lp2" placeholder="Enter password" autocomplete="current-password"></div>
+    <button class="bpri" id="lbtn" onclick="doLogin()">Sign In</button>
+    <div class="ferr" id="lerr"></div>
+  </div>
+</div>
+
+<!-- ── Force reset password (first login) ── -->
+<div id="pg-reset" class="page">
+  <div class="pbg"></div>
+  <div class="pcard">
+    <div class="phdr">
+      <div class="plogo">⬡ PunchBoard</div>
+      <div class="psub" style="color:var(--amber)">Password Reset Required</div>
+    </div>
+    <div class="abox bl" style="margin-bottom:1.25rem;font-size:.8rem">
+      <span>🔒</span><span>Your account requires a password reset before you can proceed. Please choose a new password.</span>
+    </div>
+    <div class="fg"><label class="fl">New Password</label><input class="fi" type="password" id="rp1" placeholder="At least 6 characters"></div>
+    <div class="fg"><label class="fl">Confirm Password</label><input class="fi" type="password" id="rp2" placeholder="Repeat new password"></div>
+    <div class="pw-rules">• Minimum 6 characters &nbsp;• Must match confirmation</div>
+    <button class="bpri" id="rbtn" onclick="doForceReset()">Set Password &amp; Continue</button>
+    <div class="ferr" id="rerr"></div>
+  </div>
+</div>
+
+<!-- ── Change password modal (accessible from nav) ── -->
+<div class="modal-bg" id="pw-modal">
+  <div class="modal">
+    <button class="modal-close" onclick="closePwModal()">✕</button>
+    <h3>Change Password</h3>
+    <div class="fg" id="cur-pw-wrap">
+      <label class="fl">Current Password</label>
+      <input class="fi" type="password" id="mpw0" placeholder="Your current password">
+    </div>
+    <div class="fg"><label class="fl">New Password</label><input class="fi" type="password" id="mpw1" placeholder="At least 6 characters"></div>
+    <div class="fg"><label class="fl">Confirm New Password</label><input class="fi" type="password" id="mpw2" placeholder="Repeat new password"></div>
+    <div class="pw-rules">• Minimum 6 characters</div>
+    <button class="bpri" id="mpwbtn" onclick="doChangePw()" style="margin-top:1rem">Update Password</button>
+    <div class="ferr" id="mpwerr"></div>
+  </div>
+</div>
+
+<!-- ── Main App ── -->
+<div id="app">
+  <nav class="tnav">
+    <div class="logo"><div class="ldot"></div>⬡ PunchBoard</div>
+    <div class="nr">
+      <div class="nu">
+        <div class="nav-av" id="nav-av">--</div>
+        <span id="nav-name">User</span>
+        <span class="tm">·</span>
+        <span id="nav-role" style="font-size:.75rem;color:var(--text3);text-transform:uppercase;letter-spacing:.5px"></span>
+      </div>
+      <button class="bchpw" onclick="openPwModal()">🔑 Password</button>
+      <button class="blgt" onclick="doLogout()">Sign Out</button>
+    </div>
+  </nav>
+  <div class="wbanner">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+    Please ensure the breaks are punched without fail — any misses will lead to negative marking on the KRA.
+  </div>
+  <div class="xbanner" id="xb">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+    <span id="xtxt"></span>
+  </div>
+  <div class="main" id="mc"></div>
+</div>
+
+<script>
+// ════════════════════════════════════════════════════════════
+// CONFIG — change this to your Render.com backend URL
+// Example: "https://punchboard-api.onrender.com"
+// Leave as "" when running locally (same origin)
+// ════════════════════════════════════════════════════════════
+const API_BASE = "";
+
+// ── Constants ────────────────────────────────────────────────
+const PROD_TARGET    = 8 * 60;   // 8 hours
+const PROD_MAX       = 8 * 60;
+const BREAK_LIMIT    = 60;       // 60 min hard limit
+
+let CU=null, TOK=null, liveIv=null, todayRec=null;
+let adminCache={associates:[],today:[],month:[]};
+
+// ── API ──────────────────────────────────────────────────────
+async function api(path, opts={}) {
+  const base = API_BASE || window.location.origin;
+  const h = { "Content-Type": "application/json" };
+  if (TOK) h["Authorization"] = `Bearer ${TOK}`;
+  const r = await fetch(`${base}/api${path}`, { ...opts, headers: { ...h, ...(opts.headers||{}) } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
+  return d;
+}
+
+const spin = on => document.getElementById("spin").classList.toggle("on", on);
+
+function toast(msg, type="") {
+  const c = document.getElementById("toast"), el = document.createElement("div");
+  el.className = `tmsg ${type}`; el.textContent = msg;
+  c.appendChild(el); setTimeout(() => el.remove(), 3500);
+}
+
+// ── Helpers ──────────────────────────────────────────────────
+const f2  = n => String(Math.floor(n)).padStart(2, "0");
+const fmtD = m => { if (m <= 0) return "00:00"; return `${f2(m/60)}:${f2(m%60)}`; };
+const fmtT = ts => { const d = new Date(ts); return `${f2(d.getHours())}:${f2(d.getMinutes())}:${f2(d.getSeconds())}`; };
+const todayS = () => { const d = new Date(); return `${d.getFullYear()}-${f2(d.getMonth()+1)}-${f2(d.getDate())}`; };
+const dlbl = s => { const [y,m,d] = s.split("-"); return `${d} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][+m-1]} ${y}`; };
+const moOpts = (n=4) => Array.from({length:n},(_,i)=>{ const d=new Date(); d.setMonth(d.getMonth()-i); const m=`${d.getFullYear()}-${f2(d.getMonth()+1)}`; return `<option value="${m}">${d.toLocaleString("default",{month:"long",year:"numeric"})}</option>`; }).join("");
+
+function computeStats(events, now=Date.now()) {
+  let pIn=null, pOut=null, totalBrkMs=0, brkStart=null, status="idle";
+  for (const e of events) {
+    if      (e.type==="in")    { pIn=e.ts; pOut=null; brkStart=null; status="working"; }
+    else if (e.type==="out")   { pOut=e.ts; status="out"; if(brkStart){totalBrkMs+=e.ts-brkStart; brkStart=null;} }
+    else if (e.type==="break") { brkStart=e.ts; status="break"; }
+    else if (e.type==="back")  { if(brkStart){totalBrkMs+=e.ts-brkStart; brkStart=null;} status="working"; }
+  }
+  const curBrkMs = (brkStart && status==="break") ? now-brkStart : 0;
+  const brkMins  = (totalBrkMs + curBrkMs) / 60000;
+  let prodMins = 0;
+  if (pIn) { const end=pOut||now; prodMins=Math.max(0,(end-pIn)/60000-brkMins); }
+  return { pIn, pOut, status, prodMins, brkMins,
+           isComplete: !!pOut,
+           brkExceeds: brkMins > BREAK_LIMIT };
+}
+
+function adhStatus(s) {
+  if (!s.isComplete) return "pending";
+  return s.prodMins >= PROD_TARGET ? "ok" : "short";
+}
+const statusLbl = s => ({idle:"Not Punched In",working:"Working",break:"On Break",out:"Punched Out"}[s]||s);
+const brkColor  = m => m > BREAK_LIMIT ? "var(--red)" : m > BREAK_LIMIT * 0.85 ? "var(--amber)" : "var(--green)";
+
+// ── Auth ─────────────────────────────────────────────────────
+function showPage(id) {
+  ["pg-login","pg-reset","app"].forEach(p => {
+    const el = document.getElementById(p);
+    if (el) { el.classList.remove("vis"); if(p!=="app") el.style.display=""; }
+  });
+  const target = document.getElementById(id);
+  if (!target) return;
+  if (id === "app") { target.classList.add("vis"); target.style.display = "flex"; }
+  else { target.classList.add("vis"); target.style.display = ""; }
+}
+
+async function doLogin() {
+  const u = document.getElementById("lu").value.trim();
+  const p = document.getElementById("lp2").value;
+  const btn = document.getElementById("lbtn");
+  document.getElementById("lerr").textContent = "";
+  if (!u || !p) { document.getElementById("lerr").textContent = "Please enter username and password."; return; }
+  btn.disabled = true; btn.textContent = "Signing in…";
+  try {
+    const d = await api("/login", { method:"POST", body:JSON.stringify({username:u, password:p}) });
+    TOK = d.token; CU = d.user;
+    sessionStorage.setItem("pb_tok", TOK);
+    sessionStorage.setItem("pb_cu", JSON.stringify(CU));
+    if (d.must_reset) {
+      showPage("pg-reset");
+    } else {
+      bootApp();
+    }
+  } catch(e) {
+    document.getElementById("lerr").textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Sign In";
+  }
+}
+
+async function doForceReset() {
+  const p1  = document.getElementById("rp1").value;
+  const p2  = document.getElementById("rp2").value;
+  const err = document.getElementById("rerr");
+  const btn = document.getElementById("rbtn");
+  err.textContent = "";
+  if (p1.length < 6)    { err.textContent = "Password must be at least 6 characters."; return; }
+  if (p1 !== p2)        { err.textContent = "Passwords do not match."; return; }
+  btn.disabled = true; btn.textContent = "Saving…";
+  try {
+    const d = await api("/change-password", { method:"POST", body:JSON.stringify({ new_password:p1 }) });
+    TOK = d.token;
+    sessionStorage.setItem("pb_tok", TOK);
+    toast("Password set! Welcome to PunchBoard.", "ok");
+    bootApp();
+  } catch(e) {
+    err.textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Set Password & Continue";
+  }
+}
+
+function doLogout() {
+  CU = null; TOK = null; todayRec = null;
+  sessionStorage.removeItem("pb_tok"); sessionStorage.removeItem("pb_cu");
+  clearInterval(liveIv);
+  closePwModal();
+  showPage("pg-login");
+  document.getElementById("xb").classList.remove("on");
+  document.getElementById("lu").value = "";
+  document.getElementById("lp2").value = "";
+}
+
+function bootApp() {
+  document.getElementById("nav-name").textContent = CU.name;
+  document.getElementById("nav-role").textContent = CU.role;
+  document.getElementById("nav-av").textContent   = CU.name.split(" ").map(x=>x[0]).join("").toUpperCase().slice(0,2);
+  showPage("app");
+  if (CU.role === "admin") renderAdmin();
+  else renderAssociate();
+  startLive();
+}
+
+(function restore() {
+  const t = sessionStorage.getItem("pb_tok"), u = sessionStorage.getItem("pb_cu");
+  if (t && u) { TOK = t; CU = JSON.parse(u); bootApp(); }
+  else showPage("pg-login");
+})();
+
+document.getElementById("lu").addEventListener("keydown",  e => { if(e.key==="Enter") document.getElementById("lp2").focus(); });
+document.getElementById("lp2").addEventListener("keydown", e => { if(e.key==="Enter") doLogin(); });
+document.getElementById("rp1").addEventListener("keydown", e => { if(e.key==="Enter") document.getElementById("rp2").focus(); });
+document.getElementById("rp2").addEventListener("keydown", e => { if(e.key==="Enter") doForceReset(); });
+
+// ── Change password modal ─────────────────────────────────────
+function openPwModal() {
+  document.getElementById("mpw0").value = "";
+  document.getElementById("mpw1").value = "";
+  document.getElementById("mpw2").value = "";
+  document.getElementById("mpwerr").textContent = "";
+  document.getElementById("pw-modal").classList.add("on");
+}
+function closePwModal() {
+  document.getElementById("pw-modal").classList.remove("on");
+}
+document.getElementById("pw-modal").addEventListener("click", e => {
+  if (e.target === document.getElementById("pw-modal")) closePwModal();
+});
+
+async function doChangePw() {
+  const p0  = document.getElementById("mpw0").value;
+  const p1  = document.getElementById("mpw1").value;
+  const p2  = document.getElementById("mpw2").value;
+  const err = document.getElementById("mpwerr");
+  const btn = document.getElementById("mpwbtn");
+  err.textContent = "";
+  if (p1.length < 6)  { err.textContent = "New password must be at least 6 characters."; return; }
+  if (p1 !== p2)      { err.textContent = "Passwords do not match."; return; }
+  btn.disabled = true; btn.textContent = "Updating…";
+  try {
+    const d = await api("/change-password", { method:"POST", body:JSON.stringify({ current_password:p0, new_password:p1 }) });
+    TOK = d.token;
+    sessionStorage.setItem("pb_tok", TOK);
+    toast("Password updated successfully.", "ok");
+    closePwModal();
+  } catch(e) {
+    err.textContent = e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "Update Password";
+  }
+}
+
+// ── Live tick ─────────────────────────────────────────────────
+function startLive() { clearInterval(liveIv); liveIv = setInterval(tick, 1000); }
+function tick() {
+  const cl = document.getElementById("clk");
+  if (cl) { const d=new Date(); cl.textContent=`${f2(d.getHours())}:${f2(d.getMinutes())}:${f2(d.getSeconds())}`; }
+  if (CU?.role === "associate" && todayRec) refreshAssocStats(false);
+  if (CU?.role === "admin") {
+    const now = Date.now();
+    if (!tick._t || now-tick._t > 10000) {
+      tick._t = now;
+      const ac = document.querySelector(".tc.act");
+      if (ac && ["tab-ov","tab-lv","tab-sf","tab-bd"].includes(ac.id)) {
+        loadAdminToday().then(() => {
+          if (ac.id==="tab-ov") renderOv();
+          if (ac.id==="tab-lv") renderLv();
+          if (ac.id==="tab-sf") renderSf();
+          if (ac.id==="tab-bd") renderBd();
+        });
+      }
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// ASSOCIATE DASHBOARD
+// ══════════════════════════════════════════════════════════════
+function renderAssociate() {
+  document.getElementById("mc").innerHTML = `
+  <div style="display:grid;grid-template-columns:390px 1fr;gap:1.5rem;align-items:start">
+    <div>
+      <div class="pp">
+        <div>
+          <div class="ptime" id="clk">--:--:--</div>
+          <div class="pdate">${new Date().toLocaleDateString("en-IN",{weekday:"long",year:"numeric",month:"long",day:"numeric"})}</div>
+        </div>
+        <div class="pstat"><div class="sdot idle" id="sdot"></div><span id="slbl" style="color:var(--text3)">Not Punched In</span></div>
+        <div class="pbtns">
+          <button class="pbtn bin"  id="bi" onclick="doPunch('in')">▶ IN</button>
+          <button class="pbtn bbrk" id="bb" onclick="doPunch('break')" disabled>⏸ BREAK</button>
+          <button class="pbtn bbck" id="bk" onclick="doPunch('back')"  disabled>▶ BACK</button>
+          <button class="pbtn bout" id="bo" onclick="doPunch('out')"   disabled>■ OUT</button>
+        </div>
+        <div style="border-top:1px solid var(--border);padding-top:1.25rem">
+          <div class="sttl" style="margin-bottom:.75rem">Today's Progress</div>
+          <div class="g2" style="gap:.75rem;margin-bottom:1rem">
+            <div class="sc gr csm"><div class="slbl">Production</div><div class="sval gr mn" id="sp" style="font-size:1.4rem">00:00</div></div>
+            <div class="sc am csm"><div class="slbl">Break Taken</div><div class="sval am mn" id="sb" style="font-size:1.4rem">00:00</div></div>
+          </div>
+          <div class="prw">
+            <div class="prl"><span>Production toward 8:00</span><span id="pp2">0%</span></div>
+            <div class="prb"><div class="prf gr" id="pbar" style="width:0%"></div></div>
+          </div>
+          <div class="prw" style="margin-top:.5rem">
+            <div class="prl"><span>Break — 1:00 hr limit &nbsp;<span id="bstat-txt" style="font-weight:600;color:var(--green)">Within limit</span></span><span id="bp2">0%</span></div>
+            <div class="prb"><div class="prf am" id="bbar" style="width:0%"></div></div>
+          </div>
+          <div class="g2" style="gap:.5rem;margin-top:.9rem">
+            <div style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:.6rem .75rem;text-align:center">
+              <div class="xs tm">Approved Break</div>
+              <div class="mn" style="font-size:.95rem;color:var(--green)">1:00 hr</div>
+            </div>
+            <div id="brk-over-pill" style="background:var(--surface2);border:1px solid var(--border);border-radius:5px;padding:.6rem .75rem;text-align:center">
+              <div class="xs tm">Overshoot</div>
+              <div class="mn" style="font-size:.95rem;color:var(--text3)" id="brk-over">—</div>
+            </div>
+          </div>
+          <div id="pit" style="margin-top:.75rem;font-size:.78rem;color:var(--text3)"></div>
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:1.25rem">
+      <div class="card">
+        <div class="fx aic jb mb2">
+          <div class="sttl" style="margin-bottom:0">Shift Targets</div>
+          <div class="live-ind"><div class="live-dot"></div>LIVE</div>
+        </div>
+        <div class="g4" style="gap:.75rem;margin-top:.75rem">
+          <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:.9rem"><div class="slbl">Prod Target</div><div class="mn" style="font-size:1.1rem;color:var(--text)">8:00</div><div class="xs tm">hrs</div></div>
+          <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:.9rem"><div class="slbl">Break Limit</div><div class="mn" style="font-size:1.1rem;color:var(--amber)">1:00</div><div class="xs tm">hr max</div></div>
+          <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:.9rem"><div class="slbl">Break KRA</div><div class="mn" style="font-size:1.1rem;color:var(--text)">Must punch</div><div class="xs tm">in &amp; out</div></div>
+          <div style="background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:.9rem"><div class="slbl">Adherence</div><div class="mn" style="font-size:1.1rem;color:var(--text)" id="adh-mini">—</div><div class="xs tm">status</div></div>
+        </div>
+        <div class="mt2" id="adhmsg"></div>
+      </div>
+      <div class="card">
+        <div class="fx aic jb" style="margin-bottom:.75rem">
+          <div class="sttl" style="margin-bottom:0">Today's Event Log</div>
+          <span class="xs tm mn">${todayS()}</span>
+        </div>
+        <div id="evlog"><div class="empty" style="padding:1.5rem">No events punched today.</div></div>
+      </div>
+      <div class="card">
+        <div class="sttl">This Month — Break Duration Trend</div>
+        <div id="btrend"><div class="empty" style="padding:1rem">Loading…</div></div>
+      </div>
+      <div class="card">
+        <div class="sttl">This Month at a Glance</div>
+        <div id="mmini"><div class="empty" style="padding:1rem">Loading…</div></div>
+      </div>
+    </div>
+  </div>`;
+  fetchToday();
+  fetchMonthly();
+}
+
+async function fetchToday() {
+  try { todayRec = await api("/today"); refreshAssocStats(true); }
+  catch(e) { toast("Failed to load today's data","err"); }
+}
+async function fetchMonthly() {
+  const m = `${new Date().getFullYear()}-${f2(new Date().getMonth()+1)}`;
+  try {
+    const [records, trend] = await Promise.all([
+      api(`/history/${CU.id}?month=${m}`),
+      api(`/break-trend/${CU.id}?month=${m}`)
+    ]);
+    renderMonthlyMini(records);
+    renderBreakTrend(trend, "btrend");
+  } catch(e) {}
+}
+
+function renderMonthlyMini(records) {
+  const el = document.getElementById("mmini"); if(!el) return;
+  const days      = records.length;
+  const totalProd = records.reduce((s,r)=>s+computeStats(r.events).prodMins,0);
+  const shortDays = records.filter(r=>{const s=computeStats(r.events);return s.isComplete&&s.prodMins<PROD_TARGET;}).length;
+  const excDays   = records.filter(r=>computeStats(r.events).brkExceeds).length;
+  el.innerHTML = `<div class="g4" style="gap:.75rem">
+    <div class="sc bl csm"><div class="slbl">Days Worked</div><div class="sval mn" style="font-size:1.3rem">${days}</div></div>
+    <div class="sc gr csm"><div class="slbl">Total Prod</div><div class="sval gr mn" style="font-size:1.3rem">${fmtD(totalProd)}</div></div>
+    <div class="sc ${shortDays>0?"rd":"gr"} csm"><div class="slbl">Short Days</div><div class="sval ${shortDays>0?"rd":"gr"} mn" style="font-size:1.3rem">${shortDays}</div></div>
+    <div class="sc ${excDays>0?"rd":"gr"} csm"><div class="slbl">Break Exceed</div><div class="sval ${excDays>0?"rd":"gr"} mn" style="font-size:1.3rem">${excDays}</div><div class="ssub">days this month</div></div>
+  </div>`;
+}
+
+function renderBreakTrend(daily, elId) {
+  const el = document.getElementById(elId); if(!el) return;
+  if (!daily.length) { el.innerHTML='<div class="empty" style="padding:1.5rem">No data for this period.</div>'; return; }
+  const legend = `<div class="fx aic" style="gap:1rem;margin-bottom:1rem;flex-wrap:wrap">
+    <div class="tier"><div class="tier-dot" style="background:rgba(34,197,94,.7)"></div>Within limit (≤60 min)</div>
+    <div class="tier"><div class="tier-dot" style="background:rgba(239,68,68,.8)"></div>Exceeded (&gt;60 min)</div>
+  </div>`;
+  const cells = daily.map(d => {
+    const s = computeStats(d.events);
+    const mins = s.brkMins;
+    let bg, tip;
+    if (!s.pIn)                { bg="rgba(255,255,255,.04)"; tip="No punch data"; }
+    else if (mins<=BREAK_LIMIT) { bg="rgba(34,197,94,.25)";  tip=`✓ ${fmtD(mins)}`; }
+    else                        { bg="rgba(239,68,68,.4)";   tip=`⚠ ${fmtD(mins)} (+${fmtD(mins-BREAK_LIMIT)})`; }
+    const dd = d.date.split("-")[2];
+    return `<div class="tcell" style="background:${bg}">${dd}<div class="tip">${dlbl(d.date)}<br>Break: ${fmtD(mins)}<br>${tip}</div></div>`;
+  }).join("");
+  const exceed = daily.filter(d=>computeStats(d.events).brkExceeds).length;
+  const ok     = daily.filter(d=>{const s=computeStats(d.events);return s.pIn&&!s.brkExceeds;}).length;
+  el.innerHTML = `${legend}
+    <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:1rem">${cells}</div>
+    <div class="g2" style="gap:.75rem">
+      <div style="background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.2);border-radius:6px;padding:.75rem 1rem">
+        <div class="slbl">Within Limit</div><div class="mn" style="font-size:1.25rem;color:var(--green)">${ok} <span class="xs tm">days</span></div>
+      </div>
+      <div style="background:rgba(239,68,68,.08);border:1px solid rgba(239,68,68,.2);border-radius:6px;padding:.75rem 1rem">
+        <div class="slbl">Exceeded</div><div class="mn" style="font-size:1.25rem;color:var(--red)">${exceed} <span class="xs tm">days</span></div>
+      </div>
+    </div>`;
+}
+
+function refreshAssocStats(full=true) {
+  if (!todayRec) return;
+  const s = computeStats(todayRec.events);
+  const st = s.status;
+  const bi = document.getElementById("bi"); if(!bi) return;
+  bi.disabled = st!=="idle";
+  document.getElementById("bb").disabled = st!=="working";
+  document.getElementById("bk").disabled = st!=="break";
+  document.getElementById("bo").disabled = st==="idle"||st==="out";
+  document.getElementById("sdot").className = `sdot ${st}`;
+  const sl = document.getElementById("slbl");
+  sl.textContent = statusLbl(st);
+  sl.style.color = {idle:"var(--text3)",working:"var(--green)",break:"var(--amber)",out:"var(--red)"}[st];
+  document.getElementById("sp").textContent = fmtD(s.prodMins);
+  const sbe = document.getElementById("sb");
+  sbe.textContent = fmtD(s.brkMins);
+  sbe.style.color = brkColor(s.brkMins);
+  const prodPct = Math.min(100,(s.prodMins/PROD_MAX)*100);
+  const brkPct  = Math.min(110,(s.brkMins/BREAK_LIMIT)*100);
+  const pb = document.getElementById("pbar"); if(pb) pb.style.width = prodPct+"%";
+  const bb2= document.getElementById("bbar");
+  if(bb2){bb2.style.width=Math.min(100,brkPct)+"%"; bb2.className=`prf ${s.brkExceeds?"rd":"gr"}`;}
+  const pp2=document.getElementById("pp2"); if(pp2) pp2.textContent=Math.round(prodPct)+"%";
+  const bp2=document.getElementById("bp2"); if(bp2) bp2.textContent=Math.round(brkPct)+"%";
+  const bst=document.getElementById("bstat-txt");
+  if(bst){bst.textContent=s.brkExceeds?"EXCEEDED":"Within limit";bst.style.color=s.brkExceeds?"var(--red)":"var(--green)";}
+  const bop=document.getElementById("brk-over");
+  if(bop){const over=s.brkMins-BREAK_LIMIT;bop.textContent=over>0?`+${fmtD(over)}`:"—";bop.style.color=over>0?"var(--red)":"var(--text3)";}
+  const am=document.getElementById("adh-mini");
+  if(am) am.textContent=s.prodMins>=PROD_TARGET?"✓ Met":s.pIn?"In progress":"—";
+  const pit=document.getElementById("pit");
+  if(pit&&s.pIn) pit.innerHTML=`In <span class="mn" style="color:var(--text2)">${fmtT(s.pIn)}</span>${s.pOut?` · Out <span class="mn" style="color:var(--red)">${fmtT(s.pOut)}</span>`:""}`;
+  const xb=document.getElementById("xb"),xt=document.getElementById("xtxt");
+  if(s.brkMins>BREAK_LIMIT&&st!=="idle"){
+    xb.classList.add("on");
+    xt.textContent=`Hi ${CU.name.split(" ")[0]}, your approved break time has exceeded by ${(s.brkMins-BREAK_LIMIT).toFixed(1)} minute(s). Please return to your workstation immediately.`;
+  } else xb.classList.remove("on");
+  const adhmsg=document.getElementById("adhmsg");
+  if(adhmsg){
+    if(!s.pIn){adhmsg.innerHTML="";}
+    else if(s.isComplete){
+      adhmsg.innerHTML=s.prodMins>=PROD_TARGET
+        ?`<div class="abox gr"><span>✓</span><span>8-hour production target met: <strong>${fmtD(s.prodMins)}</strong></span></div>`
+        :`<div class="abox"><span>⚠</span><span>Short by <strong>${fmtD(PROD_TARGET-s.prodMins)}</strong> — below 8:00 target. This may affect your KRA.</span></div>`;
+    } else {
+      const rem=PROD_TARGET-s.prodMins;
+      adhmsg.innerHTML=rem>0
+        ?`<div class="abox am"><span>◷</span><span><strong>${fmtD(rem)}</strong> more to reach 8:00 production target.</span></div>`
+        :`<div class="abox gr"><span>✓</span><span>Target reached: <strong>${fmtD(s.prodMins)}</strong></span></div>`;
+    }
+  }
+  if(full){
+    const el=document.getElementById("evlog"); if(!el) return;
+    if(!todayRec.events.length){el.innerHTML='<div class="empty" style="padding:1.5rem">No events today.</div>';return;}
+    el.innerHTML=[...todayRec.events].reverse().map(e=>`
+      <div class="le"><span class="lt">${fmtT(e.ts)}</span>
+      <span class="lbdg ${e.type}">${e.type.toUpperCase()}</span>
+      <span style="color:var(--text3);font-size:.78rem">${{in:"Punched In",out:"Punched Out",break:"Break Started",back:"Returned from Break"}[e.type]}</span></div>`).join("");
+  }
+}
+
+async function doPunch(type){
+  ["bi","bb","bk","bo"].forEach(id=>{const b=document.getElementById(id);if(b)b.disabled=true;});
+  try{todayRec=await api("/punch",{method:"POST",body:JSON.stringify({type})});refreshAssocStats(true);fetchMonthly();}
+  catch(e){toast(`Punch failed: ${e.message}`,"err");await fetchToday();}
+}
+
+// ══════════════════════════════════════════════════════════════
+// ADMIN DASHBOARD
+// ══════════════════════════════════════════════════════════════
+function renderAdmin(){
+  document.getElementById("mc").innerHTML=`
+  <div class="tabs">
+    <button class="tb act" onclick="sw('ov')">Overview</button>
+    <button class="tb" onclick="sw('lv')">Live Status</button>
+    <button class="tb" onclick="sw('sf')">Shortfall</button>
+    <button class="tb" onclick="sw('bd')">Break Defaulters</button>
+    <button class="tb" onclick="sw('bt')">Break Trends</button>
+    <button class="tb" onclick="sw('hi')">History</button>
+    <button class="tb" onclick="sw('rp')">Reports</button>
+    <button class="tb" onclick="sw('us')">Manage Users</button>
+  </div>
+  <div id="tab-ov" class="tc act"><div class="empty">Loading…</div></div>
+  <div id="tab-lv" class="tc"></div>
+  <div id="tab-sf" class="tc"></div>
+  <div id="tab-bd" class="tc"></div>
+  <div id="tab-bt" class="tc"></div>
+  <div id="tab-hi" class="tc"></div>
+  <div id="tab-rp" class="tc"></div>
+  <div id="tab-us" class="tc"></div>`;
+  loadAdminToday().then(renderOv);
+  renderTabUs();
+}
+
+function sw(name){
+  document.querySelectorAll(".tb").forEach(b=>b.classList.remove("act"));
+  document.querySelectorAll(".tc").forEach(t=>t.classList.remove("act"));
+  const idx=["ov","lv","sf","bd","bt","hi","rp","us"].indexOf(name);
+  document.querySelectorAll(".tb")[idx].classList.add("act");
+  document.getElementById(`tab-${name}`).classList.add("act");
+  if(name==="ov")  loadAdminToday().then(renderOv);
+  if(name==="lv")  loadAdminToday().then(renderLv);
+  if(name==="sf")  loadAdminToday().then(renderSf);
+  if(name==="bd")  loadAdminToday().then(renderBd);
+  if(name==="bt")  renderBtTab();
+  if(name==="hi")  renderHiTab();
+  if(name==="rp")  renderRpTab();
+  if(name==="us")  renderTabUs();
+}
+
+async function loadAdminToday(){
+  try{
+    const[td,as]=await Promise.all([api("/admin/today"),api("/admin/associates")]);
+    adminCache.today=td; adminCache.associates=as;
+  }catch(e){toast("Failed to load admin data","err");}
+}
+
+function renderOv(){
+  const td=todayS(); let act=0,brk=0,sht=0,exc=0,tot=0;
+  adminCache.today.forEach(({record:r})=>{
+    const s=computeStats(r.events); tot+=s.prodMins;
+    if(s.status==="working")act++; if(s.status==="break")brk++;
+    if(s.isComplete&&s.prodMins<PROD_TARGET)sht++; if(s.brkExceeds)exc++;
+  });
+  const rows=adminCache.today.map(({user:u,record:r})=>{
+    if(!r.events.length)return`<tr><td><strong>${u.name}</strong></td><td><span class="bdg">Not In</span></td><td colspan="6" class="tm">—</td></tr>`;
+    const s=computeStats(r.events); const ad=adhStatus(s);
+    return`<tr>
+      <td><strong>${u.name}</strong><div class="xs tm">${u.username}</div></td>
+      <td><span class="bdg ${s.status==="working"?"wk":s.status==="break"?"am":s.status==="out"?"bl":""}">${statusLbl(s.status)}</span></td>
+      <td class="mn2">${s.pIn?fmtT(s.pIn):"—"}</td><td class="mn2">${s.pOut?fmtT(s.pOut):"—"}</td>
+      <td class="mn2" style="color:${s.prodMins>=PROD_TARGET?"var(--green)":"inherit"}">${fmtD(s.prodMins)}</td>
+      <td><div class="bbar-wrap">
+        <div class="mn xs" style="min-width:42px;color:${brkColor(s.brkMins)}">${fmtD(s.brkMins)}</div>
+        <div class="bbar-bg"><div class="bbar-fill" style="width:${Math.min(100,(s.brkMins/BREAK_LIMIT)*100)}%;background:${brkColor(s.brkMins)}"></div></div>
+        ${s.brkExceeds?`<span class="xs" style="color:var(--red)">+${fmtD(s.brkMins-BREAK_LIMIT)}</span>`:""}
+      </div></td>
+      <td>${s.brkExceeds?`<span class="bdg rd">⚠ Exceeded</span>`:"<span class=\"bdg gr\">✓ OK</span>"}</td>
+      <td>${ad==="ok"?"<span class=\"bdg gr\">✓ Met</span>":ad==="short"?"<span class=\"bdg rd\">✗ Short</span>":"<span class=\"bdg am\">Active</span>"}</td>
+    </tr>`;
+  }).join("");
+  document.getElementById("tab-ov").innerHTML=`
+    <div class="sttl">Today — ${dlbl(td)}</div>
+    <div class="g4" style="margin-bottom:1.5rem">
+      <div class="sc bl"><div class="slbl">Active Now</div><div class="sval mn">${act}</div><div class="ssub">of ${adminCache.associates.length}</div></div>
+      <div class="sc am"><div class="slbl">On Break</div><div class="sval am mn">${brk}</div></div>
+      <div class="sc gr"><div class="slbl">Total Production</div><div class="sval gr mn">${fmtD(tot)}</div></div>
+      <div class="sc ${sht>0?"rd":"gr"}"><div class="slbl">Prod Shortfall</div><div class="sval ${sht>0?"rd":"gr"} mn">${sht}</div></div>
+    </div>
+    ${exc>0?`<div class="abox" style="margin-bottom:1.25rem"><span>⚠</span><span><strong>${exc}</strong> associate(s) have exceeded the 1:00 hr break limit today.</span></div>`:""}
+    <div class="sttl">Individual Status</div>
+    <div class="card" style="padding:0"><div class="tw"><table>
+      <thead><tr><th>Associate</th><th>Status</th><th>In</th><th>Out</th><th>Production</th><th>Break Duration</th><th>Break Status</th><th>Prod Adherence</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div></div>`;
+}
+
+function renderLv(){
+  const rows=adminCache.today.map(({user:u,record:r})=>{
+    if(!r.events.length)return`<tr><td><strong>${u.name}</strong></td><td><span class="bdg">Not In</span></td><td colspan="5" class="tm">—</td></tr>`;
+    const s=computeStats(r.events); const rem=Math.max(0,PROD_TARGET-s.prodMins);
+    return`<tr>
+      <td><strong>${u.name}</strong></td>
+      <td><span class="bdg ${s.status==="working"?"wk":s.status==="break"?"am":s.status==="out"?"bl":""}">${statusLbl(s.status)}</span></td>
+      <td class="mn2">${s.pIn?fmtT(s.pIn):"—"}</td>
+      <td class="mn2" style="color:${s.prodMins>=PROD_TARGET?"var(--green)":"inherit"}">${fmtD(s.prodMins)}</td>
+      <td><div class="bbar-wrap">
+        <div class="mn xs" style="min-width:42px;color:${brkColor(s.brkMins)}">${fmtD(s.brkMins)}</div>
+        <div class="bbar-bg"><div class="bbar-fill" style="width:${Math.min(100,(s.brkMins/BREAK_LIMIT)*100)}%;background:${brkColor(s.brkMins)}"></div></div>
+      </div></td>
+      <td>${s.brkExceeds?`<span class="bdg rd">⚠ +${fmtD(s.brkMins-BREAK_LIMIT)}</span>`:"<span class=\"bdg gr\">✓</span>"}</td>
+      <td class="mn2" style="color:${rem===0?"var(--green)":"var(--amber)"}">${rem===0?"✓ Done":fmtD(rem)}</td>
+    </tr>`;
+  }).join("");
+  document.getElementById("tab-lv").innerHTML=`
+    <div class="fx aic jb" style="margin-bottom:1.25rem">
+      <div class="sttl" style="margin-bottom:0">Live Status</div>
+      <div class="live-ind"><div class="live-dot"></div>Refreshes every 10s</div>
+    </div>
+    <div class="card" style="padding:0"><div class="tw"><table>
+      <thead><tr><th>Associate</th><th>Status</th><th>Punch In</th><th>Production</th><th>Break Duration</th><th>Break Status</th><th>Remaining to 8h</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div></div>`;
+}
+
+function renderSf(){
+  const shorts=adminCache.today.filter(({record:r})=>{const s=computeStats(r.events);return r.events.length&&s.prodMins<PROD_TARGET;});
+  document.getElementById("tab-sf").innerHTML=`
+    <div class="sttl">Production Shortfall — ${dlbl(todayS())}</div>
+    ${shorts.length===0
+      ?`<div class="card"><div class="empty">✓ All associates are on track today.</div></div>`
+      :`<div class="abox" style="margin-bottom:1.25rem"><span>⚠</span><span><strong>${shorts.length}</strong> associate(s) below the 8:00 production target.</span></div>
+        <div class="card" style="padding:0"><div class="tw"><table>
+          <thead><tr><th>Associate</th><th>Status</th><th>Production</th><th>Shortfall</th><th>Break</th><th>Break Status</th></tr></thead>
+          <tbody>${shorts.map(({user:u,record:r})=>{
+            const s=computeStats(r.events);
+            return`<tr>
+              <td><strong>${u.name}</strong></td>
+              <td><span class="bdg ${s.status==="working"?"wk":s.status==="break"?"am":"bl"}">${statusLbl(s.status)}</span></td>
+              <td class="mn2" style="color:var(--red)">${fmtD(s.prodMins)}</td>
+              <td class="mn2" style="color:var(--red)">-${fmtD(PROD_TARGET-s.prodMins)}</td>
+              <td class="mn2" style="color:${brkColor(s.brkMins)}">${fmtD(s.brkMins)}</td>
+              <td>${s.brkExceeds?`<span class="bdg rd">⚠ +${fmtD(s.brkMins-BREAK_LIMIT)}</span>`:"<span class=\"bdg gr\">✓</span>"}</td>
+            </tr>`;}).join("")}
+          </tbody></table></div></div>`}`;
+}
+
+function renderBd(){
+  const defs=adminCache.today.filter(({record:r})=>computeStats(r.events).brkExceeds);
+  document.getElementById("tab-bd").innerHTML=`
+    <div class="sttl">Break Defaulters Today — ${dlbl(todayS())}</div>
+    <div class="abox am" style="margin-bottom:1.25rem"><span>ℹ</span><span>Break limit: <strong>1:00 hr</strong>. Any time beyond this is a breach logged against the associate's KRA.</span></div>
+    ${defs.length===0
+      ?`<div class="card"><div class="empty">✓ No break defaulters today.</div></div>`
+      :`<div class="abox" style="margin-bottom:1.25rem"><span>⚠</span><span><strong>${defs.length}</strong> associate(s) have breached the 1:00 hr break limit today.</span></div>
+        <div class="card" style="padding:0"><div class="tw"><table>
+          <thead><tr><th>Associate</th><th>Status</th><th>Break Duration</th><th>Limit</th><th>Over By</th><th>Production</th></tr></thead>
+          <tbody>${defs.map(({user:u,record:r})=>{
+            const s=computeStats(r.events); const over=s.brkMins-BREAK_LIMIT;
+            return`<tr style="background:rgba(239,68,68,.04)">
+              <td><strong>${u.name}</strong><div class="xs tm">${u.username}</div></td>
+              <td><span class="bdg ${s.status==="working"?"wk":s.status==="break"?"am":"bl"}">${statusLbl(s.status)}</span></td>
+              <td class="mn2" style="color:var(--red)">${fmtD(s.brkMins)}</td>
+              <td class="mn2" style="color:var(--text3)">1:00</td>
+              <td class="mn2" style="color:var(--red);font-weight:600">+${fmtD(over)}</td>
+              <td class="mn2">${fmtD(s.prodMins)}</td>
+            </tr>`;}).join("")}
+          </tbody></table></div></div>`}`;
+}
+
+function renderBtTab(){
+  document.getElementById("tab-bt").innerHTML=`
+    <div class="sttl">Associate-wise Break Duration Trend</div>
+    <div class="frow">
+      <select class="fsel" id="bt-month">${moOpts()}</select>
+      <button class="badd" onclick="loadBtData()" style="padding:.55rem 1rem">Load</button>
+    </div>
+    <div id="bt-content"><div class="empty">Select a month and click Load.</div></div>`;
+}
+
+async function loadBtData(){
+  const month=document.getElementById("bt-month").value;
+  const el=document.getElementById("bt-content");
+  el.innerHTML='<div class="empty">Loading…</div>'; spin(true);
+  try{
+    const data=await api(`/admin/break-trends?month=${month}`);
+    if(!data.length){el.innerHTML='<div class="empty">No data.</div>';return;}
+    const rows=data.map(({user:u,daily})=>{
+      const excDays  =daily.filter(d=>computeStats(d.events).brkExceeds).length;
+      const totalBrk =daily.reduce((s,d)=>s+computeStats(d.events).brkMins,0);
+      const avgBrk   =daily.length?totalBrk/daily.length:0;
+      return{u,excDays,totalBrk,avgBrk,days:daily.length,daily};
+    });
+    const summaryHtml=`
+      <div class="sttl">Summary — ${new Date(month+"-01").toLocaleString("default",{month:"long",year:"numeric"})}</div>
+      <div class="card" style="padding:0;margin-bottom:1.5rem"><div class="tw"><table>
+        <thead><tr><th>Associate</th><th>Days</th><th>Total Break</th><th>Avg/Day</th><th>Exceed Days</th><th>Risk</th></tr></thead>
+        <tbody>${rows.map(({u,excDays,totalBrk,avgBrk,days})=>`
+          <tr>
+            <td><strong>${u.name}</strong></td><td class="mn2">${days}</td>
+            <td class="mn2" style="color:${brkColor(avgBrk)}">${fmtD(totalBrk)}</td>
+            <td class="mn2" style="color:${brkColor(avgBrk)}">${fmtD(avgBrk)}</td>
+            <td class="mn2" style="color:${excDays>0?"var(--red)":"var(--green)"}">${excDays>0?`<strong>${excDays} ⚠</strong>`:"0 ✓"}</td>
+            <td>${excDays>=5?"<span class=\"bdg rd\">High Risk</span>":excDays>=2?"<span class=\"bdg am\">Caution</span>":"<span class=\"bdg gr\">Good</span>"}</td>
+          </tr>`).join("")}
+        </tbody>
+      </table></div></div>`;
+    const heatmaps=rows.map(({u,daily,excDays})=>{
+      const tid=`bt-${u.id}`;
+      setTimeout(()=>renderBreakTrend(daily,tid),50);
+      return`<div class="card" style="margin-bottom:1rem">
+        <div class="fx aic jb" style="margin-bottom:1rem">
+          <div style="display:flex;align-items:center;gap:.75rem">
+            <div class="nav-av" style="width:36px;height:36px;font-size:.8rem">${u.name.split(" ").map(x=>x[0]).join("").toUpperCase().slice(0,2)}</div>
+            <div><div style="font-weight:600">${u.name}</div><div class="xs tm">${u.username}</div></div>
+          </div>
+          ${excDays>0?`<span class="bdg rd">⚠ ${excDays} exceed day${excDays>1?"s":""}</span>`:"<span class=\"bdg gr\">✓ Compliant</span>"}
+        </div>
+        <div id="${tid}"><div class="empty" style="padding:1rem">Loading…</div></div>
+      </div>`;
+    }).join("");
+    el.innerHTML=summaryHtml+`<div class="sttl">Daily Heatmaps</div>`+heatmaps;
+  }catch(e){el.innerHTML=`<div class="empty">Error: ${e.message}</div>`;}
+  finally{spin(false);}
+}
+
+function renderHiTab(){
+  document.getElementById("tab-hi").innerHTML=`
+    <div class="sttl">Individual History</div>
+    <div class="frow">
+      <select class="fsel" id="hi-user">${adminCache.associates.map(u=>`<option value="${u.id}">${u.name}</option>`).join("")}</select>
+      <select class="fsel" id="hi-month">${moOpts()}</select>
+      <button class="badd" onclick="loadHi()" style="padding:.55rem 1rem">Load</button>
+    </div>
+    <div id="hi-tbl"><div class="empty">Select an associate and month.</div></div>`;
+}
+
+async function loadHi(){
+  const uid=document.getElementById("hi-user").value;
+  const mo =document.getElementById("hi-month").value;
+  const el =document.getElementById("hi-tbl");
+  el.innerHTML='<div class="empty">Loading…</div>';
+  try{
+    const records=await api(`/history/${uid}?month=${mo}`);
+    if(!records.length){el.innerHTML='<div class="empty">No records.</div>';return;}
+    el.innerHTML=`<div class="card" style="padding:0"><div class="tw"><table>
+      <thead><tr><th>Date</th><th>In</th><th>Out</th><th>Production</th><th>Break</th><th>Break Status</th><th>Adherence</th></tr></thead>
+      <tbody>${records.map(r=>{
+        const s=computeStats(r.events); const ad=adhStatus(s);
+        return`<tr>
+          <td class="mn2">${dlbl(r.date)}</td>
+          <td class="mn2">${s.pIn?fmtT(s.pIn):"—"}</td><td class="mn2">${s.pOut?fmtT(s.pOut):"—"}</td>
+          <td class="mn2" style="color:${s.prodMins>=PROD_TARGET?"var(--green)":s.prodMins>0?"var(--amber)":"var(--text3)"}">${fmtD(s.prodMins)}</td>
+          <td class="mn2" style="color:${brkColor(s.brkMins)}">${fmtD(s.brkMins)}</td>
+          <td>${s.brkExceeds?`<span class="bdg rd">⚠ +${fmtD(s.brkMins-BREAK_LIMIT)}</span>`:"<span class=\"bdg gr\">✓ OK</span>"}</td>
+          <td>${ad==="ok"?"<span class=\"bdg gr\">✓ Met</span>":ad==="short"?"<span class=\"bdg rd\">✗ Short</span>":"<span class=\"bdg am\">Incomplete</span>"}</td>
+        </tr>`;}).join("")}
+      </tbody></table></div></div>`;
+  }catch(e){el.innerHTML=`<div class="empty">Error: ${e.message}</div>`;}
+}
+
+function renderRpTab(){
+  document.getElementById("tab-rp").innerHTML=`
+    <div class="sttl">Monthly Report Export</div>
+    <div class="card" style="max-width:600px">
+      <p style="color:var(--text2);margin-bottom:1.25rem;font-size:.875rem">Export an Excel report with production hours, break hours, exceed days, and adherence for all associates.</p>
+      <div class="frow" style="margin-bottom:1.25rem">
+        <div><div class="fl">Month</div><select class="fsel" id="exp-mo">${moOpts()}</select></div>
+      </div>
+      <button class="bexp" onclick="doExport()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        Download Excel Report
+      </button>
+    </div>
+    <div class="sttl" style="margin-top:1.5rem">Preview</div>
+    <div id="rp-prev"><div class="empty">Click Download to preview.</div></div>`;
+}
+
+async function doExport(){
+  const month=document.getElementById("exp-mo").value;
+  spin(true);
+  try{
+    const data=await api(`/admin/month?month=${month}`);
+    const lbl=new Date(month+"-01").toLocaleString("default",{month:"long",year:"numeric"});
+    const sumRows=[
+      ["PunchBoard — Monthly Production Report"],[`Period: ${lbl}`],[`Generated: ${new Date().toLocaleString("en-IN")}`],[],
+      ["Associate","Username","Days Worked","Days Completed","Production Hrs","Break Hrs","Unproductive Hrs (>60min)","Break Exceed Days","Short Days","Status"]
+    ];
+    const detRows=[[`Daily Detail — ${lbl}`],[],["Associate","Date","Punch In","Punch Out","Production Hrs","Break Hrs","Break Status","Exceed By Hrs","Prod Adherence"]];
+    const prev=data.map(({user:u,records})=>{
+      const tp =records.reduce((s,r)=>s+computeStats(r.events).prodMins,0);
+      const tb =records.reduce((s,r)=>s+computeStats(r.events).brkMins,0);
+      const unp=records.reduce((s,r)=>s+Math.max(0,computeStats(r.events).brkMins-BREAK_LIMIT),0);
+      const exc=records.filter(r=>computeStats(r.events).brkExceeds).length;
+      const sht=records.filter(r=>{const s=computeStats(r.events);return s.isComplete&&s.prodMins<PROD_TARGET;}).length;
+      const cmp=records.filter(r=>computeStats(r.events).isComplete).length;
+      sumRows.push([u.name,u.username,records.length,cmp,+(tp/60).toFixed(2),+(tb/60).toFixed(2),+(unp/60).toFixed(2),exc,sht,exc===0&&sht===0?"Compliant":"Non-Compliant"]);
+      [...records].sort((a,b)=>a.date.localeCompare(b.date)).forEach(r=>{
+        const s=computeStats(r.events); const over=Math.max(0,s.brkMins-BREAK_LIMIT);
+        detRows.push([u.name,r.date,s.pIn?fmtT(s.pIn):"",s.pOut?fmtT(s.pOut):"",+(s.prodMins/60).toFixed(2),+(s.brkMins/60).toFixed(2),s.brkExceeds?"Exceeded":"OK",+(over/60).toFixed(2),adhStatus(s)==="ok"?"Met":adhStatus(s)==="short"?"Short":"Incomplete"]);
+      });
+      return{u,records,tp,tb,exc,sht,cmp};
+    });
+    const wb=XLSX.utils.book_new();
+    const ws1=XLSX.utils.aoa_to_sheet(sumRows); ws1["!cols"]=[{wch:22},{wch:16},{wch:13},{wch:15},{wch:15},{wch:12},{wch:24},{wch:18},{wch:12},{wch:14}];
+    XLSX.utils.book_append_sheet(wb,ws1,"Summary");
+    const ws2=XLSX.utils.aoa_to_sheet(detRows); ws2["!cols"]=[{wch:22},{wch:12},{wch:10},{wch:10},{wch:15},{wch:12},{wch:12},{wch:14},{wch:12}];
+    XLSX.utils.book_append_sheet(wb,ws2,"Daily Detail");
+    XLSX.writeFile(wb,`PunchBoard_${month}.xlsx`);
+    document.getElementById("rp-prev").innerHTML=`<div class="card" style="padding:0"><div class="tw"><table>
+      <thead><tr><th>Associate</th><th>Days</th><th>Production Hrs</th><th>Break Hrs</th><th>Exceed Days</th><th>Short Days</th><th>Status</th></tr></thead>
+      <tbody>${prev.map(({u,records,tp,tb,exc,sht})=>`
+        <tr><td><strong>${u.name}</strong></td><td class="mn2">${records.length}</td>
+        <td class="mn2" style="color:var(--green)">${fmtD(tp)}</td>
+        <td class="mn2" style="color:${brkColor(tb/Math.max(1,records.length))}">${fmtD(tb)}</td>
+        <td class="mn2" style="color:${exc>0?"var(--red)":"var(--green)"}">${exc}</td>
+        <td class="mn2" style="color:${sht>0?"var(--red)":"var(--text3)"}">${sht}</td>
+        <td>${exc===0&&sht===0?"<span class=\"bdg gr\">Compliant</span>":"<span class=\"bdg rd\">Non-Compliant</span>"}</td>
+        </tr>`).join("")}
+      </tbody></table></div></div>`;
+    toast("Report downloaded!","ok");
+  }catch(e){toast(`Export failed: ${e.message}`,"err");}
+  finally{spin(false);}
+}
+
+async function renderTabUs(){
+  const el=document.getElementById("tab-us"); if(!el) return;
+  try{adminCache.associates=await api("/admin/associates");}catch(e){}
+  el.innerHTML=`
+    <div class="sttl">Add New Associate</div>
+    <div class="card" style="margin-bottom:1.5rem">
+      <div class="uform">
+        <div class="fg" style="margin-bottom:0"><label class="fl">Full Name</label><input class="fi" type="text" id="nn" placeholder="Jane Doe"></div>
+        <div class="fg" style="margin-bottom:0"><label class="fl">Username</label><input class="fi" type="text" id="nu" placeholder="jane.doe"></div>
+        <div class="fg" style="margin-bottom:0"><label class="fl">Password</label><input class="fi" type="password" id="np" placeholder="Min 6 chars"></div>
+        <button class="badd" onclick="addUser()">+ Add</button>
+      </div>
+      <div id="uerr" style="color:var(--red);font-size:.8rem;margin-top:.5rem"></div>
+    </div>
+    <div class="sttl">Associates (${adminCache.associates.length})</div>
+    <div class="card" style="padding:0"><div class="tw"><table>
+      <thead><tr><th>Name</th><th>Username</th><th>Status</th><th>Admin Reset Password</th><th>Remove</th></tr></thead>
+      <tbody>${adminCache.associates.length===0
+        ?`<tr><td colspan="5" class="tm" style="text-align:center;padding:2rem">No associates yet.</td></tr>`
+        :adminCache.associates.map(u=>`<tr>
+            <td><strong>${u.name}</strong></td>
+            <td class="mn2">${u.username}</td>
+            <td>${u.must_reset_pw?"<span class=\"bdg am\">Must Reset</span>":"<span class=\"bdg gr\">Active</span>"}</td>
+            <td><div style="display:flex;gap:.5rem;align-items:center">
+              <input class="fi" type="password" id="pw-${u.id}" placeholder="new password" style="width:150px;padding:.35rem .65rem;font-size:.8rem">
+              <button class="badd" onclick="adminReset('${u.id}')" style="padding:.35rem .75rem;font-size:.8rem;background:var(--surface3);color:var(--text2);border:1px solid var(--border2)">Reset</button>
+            </div></td>
+            <td><button class="bdng" onclick="rmUser('${u.id}','${u.name}')">Remove</button></td>
+          </tr>`).join("")}
+      </tbody>
+    </table></div></div>`;
+}
+
+async function addUser(){
+  const name=document.getElementById("nn").value.trim();
+  const username=document.getElementById("nu").value.trim();
+  const password=document.getElementById("np").value;
+  const err=document.getElementById("uerr"); err.textContent="";
+  if(!name||!username||!password){err.textContent="All fields required.";return;}
+  try{
+    await api("/admin/associates",{method:"POST",body:JSON.stringify({name,username,password})});
+    toast(`${name} added.`,"ok");
+    document.getElementById("nn").value="";document.getElementById("nu").value="";document.getElementById("np").value="";
+    renderTabUs();
+  }catch(e){err.textContent=e.message;}
+}
+async function rmUser(id,name){
+  if(!confirm(`Remove ${name}? Punch data will be preserved.`))return;
+  try{await api(`/admin/associates/${id}`,{method:"DELETE"});toast(`${name} removed.`,"ok");renderTabUs();}
+  catch(e){toast(`Failed: ${e.message}`,"err");}
+}
+async function adminReset(uid){
+  const inp=document.getElementById(`pw-${uid}`); const pw=inp?.value;
+  if(!pw||pw.length<6){toast("Password must be at least 6 characters.","err");return;}
+  try{
+    await api("/admin/reset-password",{method:"POST",body:JSON.stringify({userId:uid,password:pw})});
+    toast("Password reset. User will be prompted to change on next login.","ok");
+    if(inp)inp.value="";
+    renderTabUs();
+  }catch(e){toast(`Failed: ${e.message}`,"err");}
+}
+</script>
+</body>
+</html>

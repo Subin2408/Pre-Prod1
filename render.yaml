@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: punchboard-api
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn server:app
+    envVars:
+      - key: PUNCHBOARD_SECRET
+        generateValue: true
+      - key: DB_PATH
+        value: /data/punchboard.db
+      - key: ALLOWED_ORIGINS
+        value: "*"
+    disk:
+      name: punchboard-data
+      mountPath: /data
+      sizeGB: 1
